@@ -1,0 +1,61 @@
+"""Shared helpers: configs, seeds, device, run folders and logging."""
+
+import json
+import logging
+import random
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import torch
+import yaml
+
+
+def load_config(path):
+    """Read a YAML config file into a dictionary."""
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def set_seed(seed):
+    """Fix all random seeds so runs can be repeated exactly."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    # Slower, but makes GPU results repeatable
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+def get_device():
+    """Use the GPU if there is one, otherwise the CPU."""
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def make_run_dir(config, config_path):
+    """Create results/<name>_<timestamp>/ and store a copy of the config in it."""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_dir = Path(config["output"]["results_dir"]) / f"{config['name']}_{stamp}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(config_path, run_dir / "config.yaml")
+    return run_dir
+
+
+def get_logger(run_dir):
+    """Log to the console and to <run_dir>/log.txt."""
+    logger = logging.getLogger(str(run_dir))
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
+    fmt = logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S")
+    for handler in (logging.StreamHandler(), logging.FileHandler(Path(run_dir) / "log.txt", encoding="utf-8")):
+        handler.setFormatter(fmt)
+        logger.addHandler(handler)
+    return logger
+
+
+def save_json(obj, path):
+    """Save a dictionary of results as readable JSON."""
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=2)
