@@ -1,12 +1,3 @@
-"""Step 0: check that the environment works.
-
-Run from the project folder:
-    python main.py --config configs/mnist.yaml
-
-It prints the library versions and the GPU, loads the config, sets the seed,
-and creates a run folder under results/. Later steps will add training here.
-"""
-
 import argparse
 import platform
 
@@ -14,6 +5,13 @@ import torch
 
 from src.utils import get_device, get_logger, load_config, make_run_dir, save_json, set_seed
 
+from pathlib import Path
+
+import numpy as np
+
+from src.data import get_data
+from src.models import get_model
+from src.train import train
 
 def check_environment():
     info = {
@@ -58,6 +56,25 @@ def main():
         log.info("Note: no GPU found. MNIST works on CPU, but LiRA and CIFAR will be slow.")
     if "NOT INSTALLED" in (info["torchvision"], info["opacus"]):
         log.info("Note: install the missing packages with: pip install -r requirements.txt")
+
+    if config["dp"]["enabled"]:
+        raise NotImplementedError("DP-SGD is added in Step 2; set dp.enabled: false for now.")
+    data = get_data(config)
+    np.save(run_dir / "member_idx.npy", data["member_idx"])
+    np.save(run_dir / "nonmember_idx.npy", data["nonmember_idx"])
+    log.info(f"data            {len(data['member_idx'])} members, {len(data['nonmember_idx'])} non-members, "
+             f"{len(data['test_loader'].dataset)} test")
+
+    device = get_device()
+    model = get_model(config["model"]["name"]).to(device)
+    history = train(model, data["train_loader"], data["test_loader"], config, device, log)
+
+    save_json({"final_test_acc": history[-1]["test_acc"], "history": history}, run_dir / "results.json")
+    ckpt_dir = Path(config["output"]["checkpoints_dir"]) / run_dir.name
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), ckpt_dir / "model.pt")
+    log.info(f"final test acc  {history[-1]['test_acc']:.4f}")
+    log.info(f"model saved     {ckpt_dir / 'model.pt'}")
 
 
 if __name__ == "__main__":

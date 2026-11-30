@@ -9,15 +9,15 @@ data:
                               # the other half stays out (non-members) for attacks later
 
 model:
-  name: small_cnn             # Tramer & Boneh-style CNN
+  name: small_cnn             # simple CNN
 
 training:
-  epochs: 20
+  epochs: 10
   batch_size: 256
   physical_batch_size: 128    # what fits on the GPU at once
   optimizer: sgd
-  lr: 0.5
-  momentum: 0.0
+  lr: 0.05
+  momentum: 0.9
 
 dp:
   enabled: false              # Step 1: false (non-private baseline); Step 2: true
