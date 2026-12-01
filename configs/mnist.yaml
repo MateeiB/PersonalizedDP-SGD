@@ -1,4 +1,4 @@
-# Experiment config for MNIST.
+# Experiment config for MNIST baseline (no dp yet).
 name: mnist_small_cnn
 seed: 42
 
@@ -14,7 +14,7 @@ model:
 training:
   epochs: 10
   batch_size: 256
-  physical_batch_size: 128    # what fits on the GPU at once
+  physical_batch_size: 128
   optimizer: sgd
   lr: 0.05
   momentum: 0.9

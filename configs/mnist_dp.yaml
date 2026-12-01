@@ -1,0 +1,29 @@
+# DP-SGD on MNIST. Same data and model as mnist.yaml, but trained with DP.
+name: mnist_small_cnn_dp
+seed: 42
+
+data:
+  dataset: mnist
+  root: data/
+  member_fraction: 0.5
+
+model:
+  name: small_cnn             # simple CNN
+
+training:
+  epochs: 15
+  batch_size: 512
+  physical_batch_size: 12
+  optimizer: sgd
+  lr: 0.1
+  momentum: 0.9
+
+dp:
+  enabled: true
+  epsilon: 1.0
+  delta: 1.0e-5
+  max_grad_norm: 1.0          # clipping norm C
+
+output:
+  results_dir: results/
+  checkpoints_dir: checkpoints/

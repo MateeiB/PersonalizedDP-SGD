@@ -3,7 +3,6 @@
 import json
 import logging
 import random
-import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -34,12 +33,14 @@ def get_device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def make_run_dir(config, config_path):
-    """Create results/<name>_<timestamp>/ and store a copy of the config in it."""
+def make_run_dir(config):
+    """Create results/<name>_<timestamp>/ and save the config actually used in it
+    (including any command-line overrides, e.g. --epsilon)."""
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_dir = Path(config["output"]["results_dir"]) / f"{config['name']}_{stamp}"
     run_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(config_path, run_dir / "config.yaml")
+    with open(run_dir / "config.yaml", "w", encoding="utf-8") as f:
+        yaml.safe_dump(config, f, sort_keys=False)
     return run_dir
 
 
@@ -47,6 +48,7 @@ def get_logger(run_dir):
     """Log to the console and to <run_dir>/log.txt."""
     logger = logging.getLogger(str(run_dir))
     logger.setLevel(logging.INFO)
+    logger.propagate = False
     logger.handlers.clear()
     fmt = logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S")
     for handler in (logging.StreamHandler(), logging.FileHandler(Path(run_dir) / "log.txt", encoding="utf-8")):

@@ -36,11 +36,17 @@ def check_environment():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/mnist.yaml")
+    parser.add_argument("--epsilon", type=float, default=None, help="override dp.epsilon from the config")
     args = parser.parse_args()
 
     config = load_config(args.config)
+    if args.epsilon is not None:
+        config["dp"]["epsilon"] = args.epsilon
+    if config["dp"]["enabled"]:
+        config["name"] = f"{config['name']}_eps{config['dp']['epsilon']:g}"
+
     set_seed(config["seed"])
-    run_dir = make_run_dir(config, args.config)
+    run_dir = make_run_dir(config)
     log = get_logger(run_dir)
 
     info = check_environment()
@@ -54,11 +60,9 @@ def main():
 
     if not info["cuda_available"]:
         log.info("Note: no GPU found. MNIST works on CPU, but LiRA and CIFAR will be slow.")
-    if "NOT INSTALLED" in (info["torchvision"], info["opacus"]):
-        log.info("Note: install the missing packages with: pip install -r requirements.txt")
+    if config["dp"]["enabled"] and info["opacus"] == "NOT INSTALLED":
+        raise ImportError("DP-SGD needs opacus: pip install -r requirements.txt")
 
-    if config["dp"]["enabled"]:
-        raise NotImplementedError("DP-SGD is added in Step 2; set dp.enabled: false for now.")
     data = get_data(config)
     np.save(run_dir / "member_idx.npy", data["member_idx"])
     np.save(run_dir / "nonmember_idx.npy", data["nonmember_idx"])
@@ -67,13 +71,20 @@ def main():
 
     device = get_device()
     model = get_model(config["model"]["name"]).to(device)
-    history = train(model, data["train_loader"], data["test_loader"], config, device, log)
+    model, history, epsilon = train(model, data["train_loader"], data["test_loader"], config, device, log)
 
-    save_json({"final_test_acc": history[-1]["test_acc"], "history": history}, run_dir / "results.json")
+    save_json({"final_test_acc": history[-1]["test_acc"], "epsilon": epsilon,
+               "delta": config["dp"]["delta"] if config["dp"]["enabled"] else None,
+               "history": history}, run_dir / "results.json")
+
+    plain_model = model._module if hasattr(model, "_module") else model
     ckpt_dir = Path(config["output"]["checkpoints_dir"]) / run_dir.name
     ckpt_dir.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), ckpt_dir / "model.pt")
+    torch.save(plain_model.state_dict(), ckpt_dir / "model.pt")
+
     log.info(f"final test acc  {history[-1]['test_acc']:.4f}")
+    if epsilon is not None:
+        log.info(f"privacy spent   eps {epsilon:.3f} at delta {config['dp']['delta']}")
     log.info(f"model saved     {ckpt_dir / 'model.pt'}")
 
 
