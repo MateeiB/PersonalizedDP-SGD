@@ -5,3 +5,4 @@ results/
 README.md
 data/
 checkpoints/
+configs/mnist_overfit.yaml
