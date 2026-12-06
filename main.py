@@ -3,7 +3,7 @@ import platform
 
 import torch
 
-from src.utils import get_device, get_logger, load_config, make_run_dir, save_json, set_seed
+from src.utils import apply_overrides, get_device, get_logger, load_config, make_run_dir, save_json, set_seed
 
 from pathlib import Path
 
@@ -39,11 +39,7 @@ def main():
     parser.add_argument("--epsilon", type=float, default=None, help="override dp.epsilon from the config")
     args = parser.parse_args()
 
-    config = load_config(args.config)
-    if args.epsilon is not None:
-        config["dp"]["epsilon"] = args.epsilon
-    if config["dp"]["enabled"]:
-        config["name"] = f"{config['name']}_eps{config['dp']['epsilon']:g}"
+    config = apply_overrides(load_config(args.config), args.epsilon)
 
     set_seed(config["seed"])
     run_dir = make_run_dir(config)
@@ -66,6 +62,8 @@ def main():
     data = get_data(config)
     np.save(run_dir / "member_idx.npy", data["member_idx"])
     np.save(run_dir / "nonmember_idx.npy", data["nonmember_idx"])
+    if data["groups"] is not None:
+        np.save(run_dir / "groups.npy", data["groups"])  # privacy group of every training point
     log.info(f"data            {len(data['member_idx'])} members, {len(data['nonmember_idx'])} non-members, "
              f"{len(data['test_loader'].dataset)} test")
 
@@ -83,7 +81,9 @@ def main():
     torch.save(plain_model.state_dict(), ckpt_dir / "model.pt")
 
     log.info(f"final test acc  {history[-1]['test_acc']:.4f}")
-    if epsilon is not None:
+    if isinstance(epsilon, list):
+        log.info(f"privacy spent   eps per group {' / '.join(f'{e:.3f}' for e in epsilon)} at delta {config['dp']['delta']}")
+    elif epsilon is not None:
         log.info(f"privacy spent   eps {epsilon:.3f} at delta {config['dp']['delta']}")
     log.info(f"model saved     {ckpt_dir / 'model.pt'}")
 

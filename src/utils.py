@@ -17,6 +17,23 @@ def load_config(path):
         return yaml.safe_load(f)
 
 
+def apply_overrides(config, epsilon=None):
+    """Apply --epsilon and build the run name. Used by main.py and shadows.py, so a target run
+    and its shadow models always get the same name (that is how attack.py matches them)."""
+    dp = config["dp"]
+    if "personalized" in dp:
+        if epsilon is not None:
+            raise ValueError("--epsilon does not apply to personalized DP: set the groups in the config")
+        epsilons = "-".join(f"{g['epsilon']:g}" for g in dp["personalized"]["groups"])
+        config["name"] = f"{config['name']}_eps{epsilons}"
+        return config
+    if epsilon is not None:
+        dp["epsilon"] = epsilon
+    if dp["enabled"]:
+        config["name"] = f"{config['name']}_eps{dp['epsilon']:g}"
+    return config
+
+
 def set_seed(seed):
     """Fix all random seeds so runs can be repeated exactly."""
     random.seed(seed)

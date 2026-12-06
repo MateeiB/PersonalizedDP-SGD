@@ -18,7 +18,7 @@ from src.attacks import SHADOWS_DIR, compute_logit_scores
 from src.data import get_data, load_mnist
 from src.models import get_model
 from src.train import train
-from src.utils import get_device, get_logger, load_config, set_seed
+from src.utils import apply_overrides, get_device, get_logger, load_config, set_seed
 
 # shadow k uses seed 1000 + k: a different split from the target (seed 42) and from every other shadow
 SHADOW_SEED = 1000
@@ -32,11 +32,7 @@ def main():
     args = parser.parse_args()
 
     # same naming as main.py, so attack.py finds the shadows that match each target run
-    config = load_config(args.config)
-    if args.epsilon is not None:
-        config["dp"]["epsilon"] = args.epsilon
-    if config["dp"]["enabled"]:
-        config["name"] = f"{config['name']}_eps{config['dp']['epsilon']:g}"
+    config = apply_overrides(load_config(args.config), args.epsilon)
 
     shadow_dir = SHADOWS_DIR / config["name"]
     shadow_dir.mkdir(parents=True, exist_ok=True)

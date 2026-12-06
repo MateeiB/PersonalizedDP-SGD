@@ -44,9 +44,12 @@ def _train_batches(model, loader, optimizer, device):
     model.train()
     loss_fn = nn.CrossEntropyLoss()
     total_loss, correct, count = 0.0, 0, 0
-    for x, y in loader:
+    for batch in loader:
+        x, y = batch[0], batch[1]
         if len(y) == 0:  # Poisson sampling can give an empty batch
             continue
+        if len(batch) == 3:  # personalized DP: each example's group decides its clipping norm
+            optimizer.set_groups(batch[2])
         x, y = x.to(device), y.to(device)
         optimizer.zero_grad()
         out = model(x)
@@ -97,8 +100,18 @@ def train(model, train_loader, test_loader, config, device, log):
     """
     optimizer = make_optimizer(model, config["training"])
     dp_enabled = config["dp"]["enabled"]
-    engine, physical_batch_size = None, None
-    if dp_enabled:
+    personalized = dp_enabled and "personalized" in config["dp"]
+    engine, setup, physical_batch_size = None, None, None
+    if personalized:
+        from src.personalized import make_private_personalized
+        model, optimizer, train_loader, setup = make_private_personalized(model, optimizer, train_loader, config)
+        physical_batch_size = config["training"]["physical_batch_size"]
+        log.info(f"personalized    Scale: shared noise multiplier {setup['sigma_scale']:.3f} "
+                 f"(noise std {setup['sigma_scale'] * config['dp']['max_grad_norm']:.3f}), delta {config['dp']['delta']}")
+        for p, eps in enumerate(setup["target_epsilons"]):
+            log.info(f"  group {p}       target eps {eps:g}  {setup['counts'][p]:6d} points  "
+                     f"clip C_p {setup['clip_norms'][p]:.3f}  (acts like sigma {setup['sigmas'][p]:.3f})")
+    elif dp_enabled:
         engine, model, optimizer, train_loader = make_private(model, optimizer, train_loader, config)
         physical_batch_size = config["training"]["physical_batch_size"]
         log.info(f"DP-SGD          target eps {config['dp']['epsilon']}, delta {config['dp']['delta']}, "
@@ -113,7 +126,13 @@ def train(model, train_loader, test_loader, config, device, log):
                "test_loss": test_loss, "test_acc": test_acc}
         msg = (f"epoch {epoch:3d}  train loss {train_loss:.4f}  acc {train_acc:.4f}  |  "
                f"test loss {test_loss:.4f}  acc {test_acc:.4f}")
-        if dp_enabled:
+        if personalized:
+            from src.personalized import group_epsilons
+            epsilon = group_epsilons(setup["sigmas"], setup["sample_rate"],
+                                     epoch * setup["steps_per_epoch"], config["dp"]["delta"])
+            row["epsilon"] = epsilon
+            msg += "  |  eps " + " / ".join(f"{e:.3f}" for e in epsilon)
+        elif dp_enabled:
             epsilon = engine.get_epsilon(config["dp"]["delta"])
             row["epsilon"] = epsilon
             msg += f"  |  eps {epsilon:.3f}"

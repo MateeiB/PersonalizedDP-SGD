@@ -7,3 +7,4 @@ data/
 checkpoints/
 configs/mnist_overfit.yaml
 shadows/
+configs/mnist_pdp_single.yaml
