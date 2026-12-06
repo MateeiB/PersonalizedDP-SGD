@@ -2,11 +2,9 @@
     python attack.py --run results/<run folder>
     python attack.py --run results/<run A> results/<run B> ...     (several runs at once)
     python attack.py --run "results/*"                              (every run in results/)
-
-For each run it loads the saved model and member / non-member split, attacks every point,
-and saves to that run's folder:
+It saves to that run's folder:
     attack_results.json   the attack metrics (AUC, best accuracy, TPR at low FPR)
-    attack_scores.npz     the per-example losses (needed later for RQ3: which points are vulnerable)
+    attack_scores.npz     the per-example scores (needed later for RQ3: which points are vulnerable)
 """
 
 import argparse
@@ -17,10 +15,19 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset
 
-from src.attacks import compute_losses, evaluate_attack
+from src.attacks import SHADOWS_DIR, compute_logit_scores, compute_losses, evaluate_attack, lira_scores
 from src.data import load_mnist
 from src.models import get_model
 from src.utils import get_device, get_logger, load_config, save_json
+
+
+def load_shadows(shadow_dir):
+    """Stack all saved shadow models of one recipe: scores (k, n) and keep (k, n)."""
+    files = sorted(shadow_dir.glob("shadow_*.npz"))
+    if not files:
+        return None, None
+    shadows = [np.load(f) for f in files]
+    return np.stack([s["scores"] for s in shadows]), np.stack([s["keep"] for s in shadows])
 
 
 def attack_run(run_dir, device):
@@ -31,37 +38,52 @@ def attack_run(run_dir, device):
     # the exact split this model was trained with
     member_idx = np.load(run_dir / "member_idx.npy")
     nonmember_idx = np.load(run_dir / "nonmember_idx.npy")
+    is_member = np.concatenate([np.ones(len(member_idx)), np.zeros(len(nonmember_idx))])
 
     # the trained model
     model = get_model(config["model"]["name"]).to(device)
     ckpt = Path(config["output"]["checkpoints_dir"]) / run_dir.name / "model.pt"
     model.load_state_dict(torch.load(ckpt, map_location=device))
-
-    # loss of every member and non-member (no shuffling, so the order matches the indices)
     train_set, _ = load_mnist(config["data"]["root"])
+
+    # --- loss attack: lower loss = more likely a member, so the score is -loss ---
     losses = {}
     for name, idx in (("member", member_idx), ("nonmember", nonmember_idx)):
         loader = DataLoader(Subset(train_set, idx), batch_size=1024, shuffle=False, num_workers=0)
         losses[name] = compute_losses(model, loader, device)
-
-    # loss attack: lower loss = more likely a member, so the score is -loss
     all_losses = np.concatenate([losses["member"], losses["nonmember"]])
-    is_member = np.concatenate([np.ones(len(member_idx)), np.zeros(len(nonmember_idx))])
     results = {"loss_attack": evaluate_attack(-all_losses, is_member),
                "mean_loss_member": float(losses["member"].mean()),
                "mean_loss_nonmember": float(losses["nonmember"].mean())}
+    saved_scores = {"member_idx": member_idx, "nonmember_idx": nonmember_idx,
+                    "member_loss": losses["member"], "nonmember_loss": losses["nonmember"]}
+
+    # --- LiRA, if there are shadow models trained with the same recipe ---
+    shadow_dir = SHADOWS_DIR / config["name"]
+    shadow_scores, shadow_keep = load_shadows(shadow_dir)
+    if shadow_scores is None:
+        log.info(f"LiRA            skipped: no shadow models in {shadow_dir} (make them with shadows.py)")
+    else:
+        all_points = DataLoader(train_set, batch_size=1024, shuffle=False, num_workers=0)
+        target_scores = compute_logit_scores(model, all_points, device)  # all 60,000 points, in index order
+        online, offline = lira_scores(target_scores, shadow_scores, shadow_keep)
+        results["num_shadows"] = len(shadow_scores)
+        for name, score in (("lira_online", online), ("lira_offline", offline)):
+            results[name] = evaluate_attack(np.concatenate([score[member_idx], score[nonmember_idx]]), is_member)
+            saved_scores[f"member_{name}"] = score[member_idx]
+            saved_scores[f"nonmember_{name}"] = score[nonmember_idx]
 
     save_json(results, run_dir / "attack_results.json")
-    np.savez(run_dir / "attack_scores.npz",
-             member_idx=member_idx, nonmember_idx=nonmember_idx,
-             member_loss=losses["member"], nonmember_loss=losses["nonmember"])
+    np.savez(run_dir / "attack_scores.npz", **saved_scores)
 
-    r = results["loss_attack"]
-    log.info(f"loss attack     AUC {r['auc']:.4f}  best acc {r['best_acc']:.4f}  "
-             f"TPR@1%FPR {r['tpr_at_0.01_fpr']:.4f}  TPR@0.1%FPR {r['tpr_at_0.001_fpr']:.4f}")
-    log.info(f"mean loss       members {results['mean_loss_member']:.4f}  "
-             f"non-members {results['mean_loss_nonmember']:.4f}")
-    return config["name"], r
+    attacks = [a for a in ("loss_attack", "lira_online", "lira_offline") if a in results]
+    for a in attacks:
+        r = results[a]
+        log.info(f"{a:15s} AUC {r['auc']:.4f}  best acc {r['best_acc']:.4f}  "
+                 f"TPR@1%FPR {r['tpr_at_0.01_fpr']:.4f}  TPR@0.1%FPR {r['tpr_at_0.001_fpr']:.4f}")
+    if "num_shadows" in results:
+        log.info(f"LiRA            used {results['num_shadows']} shadow models from {shadow_dir}")
+    return [(config["name"], a, results[a]) for a in attacks]
 
 
 def main():
@@ -73,14 +95,13 @@ def main():
     run_dirs = sorted(d for pattern in args.run for d in (glob.glob(pattern) or [pattern]))
 
     device = get_device()
-    summary = [attack_run(run_dir, device) for run_dir in run_dirs]
+    summary = [row for run_dir in run_dirs for row in attack_run(run_dir, device)]
 
-    # side-by-side summary when attacking several runs
-    if len(summary) > 1:
-        print(f"\n{'run':35s} {'AUC':>7s} {'best acc':>9s} {'TPR@1%':>8s} {'TPR@0.1%':>9s}")
-        for name, r in summary:
-            print(f"{name:35s} {r['auc']:7.4f} {r['best_acc']:9.4f} "
-                  f"{r['tpr_at_0.01_fpr']:8.4f} {r['tpr_at_0.001_fpr']:9.4f}")
+    # side-by-side summary of every run and attack
+    print(f"\n{'run':30s} {'attack':13s} {'AUC':>7s} {'best acc':>9s} {'TPR@1%':>8s} {'TPR@0.1%':>9s}")
+    for name, attack, r in summary:
+        print(f"{name:30s} {attack:13s} {r['auc']:7.4f} {r['best_acc']:9.4f} "
+              f"{r['tpr_at_0.01_fpr']:8.4f} {r['tpr_at_0.001_fpr']:9.4f}")
 
 
 if __name__ == "__main__":
