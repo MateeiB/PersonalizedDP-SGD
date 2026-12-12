@@ -1,0 +1,38 @@
+# CIFAR-10: standard DP-SGD, written as personalized DP-SGD with ONE group (all points, same epsilon).
+# Identical to standard DP-SGD (checked on MNIST: mnist_pdp_single vs mnist_dp), but ~2.4x faster.
+# One file per epsilon, because the learning rate is tuned per privacy level.
+# Run: python main.py --config configs/cifar10_dp_eps1.yaml
+
+name: cifar10_cnn_dp
+seed: 42
+
+data:
+  dataset: cifar10
+  root: data/
+  member_fraction: 0.5        # 25,000 members, 25,000 non-members
+
+model:
+  name: cifar_cnn
+
+training:
+  epochs: 30                  # tuned at eps 3 (50 epochs gave no gain)
+  batch_size: 1024            # logical batch = "lot": noise is added once per lot
+  physical_batch_size: 256    # what fits on the GPU at once; lower it if you run out of memory
+  optimizer: sgd
+  lr: 0.05                    # tuned for eps 1: lr 0.1 drifted after epoch 8 (noise too large); try 0.05, then 0.03
+  momentum: 0.9
+
+dp:
+  enabled: true
+  delta: 1.0e-5
+  max_grad_norm: 1.0          # clipping norm C (with one group, C_p = C): 0.5 / 1.0 / 2.0 all equal at eps 3
+  personalized:
+    method: scale
+    assignment: random
+    assignment_seed: 0
+    groups:                   # one group with all points = standard DP-SGD
+      - {epsilon: 1.0, fraction: 1.0}
+
+output:
+  results_dir: results/
+  checkpoints_dir: checkpoints/

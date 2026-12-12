@@ -1,0 +1,39 @@
+# CIFAR-10: personalized DP-SGD, "Scale" method from [11].
+# Same data, model and training as cifar10_dp.yaml, but every point gets the epsilon of its privacy group.
+# Run: python main.py --config configs/cifar10_pdp.yaml   (no --epsilon: the groups set the epsilons)
+
+name: cifar10_cnn_pdp
+seed: 42
+
+data:
+  dataset: cifar10
+  root: data/
+  member_fraction: 0.5        # 25,000 members, 25,000 non-members
+
+model:
+  name: cifar_cnn
+
+training:
+  epochs: 30                  # use the values tuned for cifar10_dp.yaml
+  batch_size: 1024            # logical batch = "lot": noise is added once per lot
+  physical_batch_size: 256    # what fits on the GPU at once; lower it if you run out of memory
+  optimizer: sgd
+  lr: 0.08
+  momentum: 0.9
+
+dp:
+  enabled: true
+  delta: 1.0e-5
+  max_grad_norm: 1.0          # c: the average clipping norm; each group gets its own C_p around it
+  personalized:
+    method: scale             # per-group clipping norms, one shared noise level ([11])
+    assignment: random        # how points get their group (later: by vulnerability, for RQ4)
+    assignment_seed: 0        # fixed, so the target and all shadow models use the same groups
+    groups:                   # the split from [11]; fractions must add up to 1
+      - {epsilon: 1.0, fraction: 0.34}
+      - {epsilon: 2.0, fraction: 0.43}
+      - {epsilon: 3.0, fraction: 0.23}
+
+output:
+  results_dir: results/
+  checkpoints_dir: checkpoints/

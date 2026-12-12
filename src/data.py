@@ -7,18 +7,36 @@ import torch
 from torch.utils.data import DataLoader, Dataset, Subset
 from torchvision import datasets, transforms
 
-# Standard MNIST normalization (mean and std of the training images)
-MNIST_MEAN, MNIST_STD = 0.1307, 0.3081
+DATASETS = {
+    "mnist": {"num_classes": 10, "torchvision": datasets.MNIST,
+              "mean": (0.1307,), "std": (0.3081,)},
+    "cifar10": {"num_classes": 10, "torchvision": datasets.CIFAR10,
+                "mean": (0.4914, 0.4822, 0.4465), "std": (0.2470, 0.2435, 0.2616)},
+    "cifar100": {"num_classes": 100, "torchvision": datasets.CIFAR100,
+                 "mean": (0.5071, 0.4865, 0.4409), "std": (0.2673, 0.2564, 0.2762)},
+}
 
 
-def load_mnist(root):
-    """Download and load the MNIST train and test sets."""
+def num_classes(name):
+    """Number of classes of a dataset (the size of the model's output layer)."""
+    if name not in DATASETS:
+        raise ValueError(f"Unknown dataset: {name}")
+    return DATASETS[name]["num_classes"]
+
+
+def load_dataset(name, root):
+    """Load the train and test sets of a dataset (downloaded the first time)."""
+    if name not in DATASETS:
+        raise ValueError(f"Unknown dataset: {name}")
+    info = DATASETS[name]
+    if "load" in info:  # a dataset with its own loader function
+        return info["load"](root)
     transform = transforms.Compose([
         transforms.ToTensor(),
-        transforms.Normalize((MNIST_MEAN,), (MNIST_STD,)),
+        transforms.Normalize(info["mean"], info["std"]),
     ])
-    train = datasets.MNIST(root, train=True, download=True, transform=transform)
-    test = datasets.MNIST(root, train=False, download=True, transform=transform)
+    train = info["torchvision"](root, train=True, download=True, transform=transform)
+    test = info["torchvision"](root, train=False, download=True, transform=transform)
     return train, test
 
 
@@ -75,10 +93,7 @@ def get_data(config):
       member_idx, nonmember_idx: indices into the training set
     """
     data_cfg = config["data"]
-    if data_cfg["dataset"] != "mnist":
-        raise ValueError(f"Unknown dataset: {data_cfg['dataset']}")
-
-    train_set, test_set = load_mnist(data_cfg["root"])
+    train_set, test_set = load_dataset(data_cfg["dataset"], data_cfg["root"])
     member_idx, nonmember_idx = split_members(len(train_set), data_cfg["member_fraction"], config["seed"])
 
     member_set = Subset(train_set, member_idx)

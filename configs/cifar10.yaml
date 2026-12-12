@@ -1,0 +1,31 @@
+# CIFAR-10: non-private baseline (no DP).
+# Run: python main.py --config configs/cifar10.yaml
+
+name: cifar10_cnn
+seed: 42
+
+data:
+  dataset: cifar10
+  root: data/
+  member_fraction: 0.5        # 25,000 members, 25,000 non-members
+
+model:
+  name: cifar_cnn
+
+training:
+  epochs: 30                  # starting value: tune (see the tuning steps)
+  batch_size: 128
+  physical_batch_size: 128    # only used with DP
+  optimizer: sgd
+  lr: 0.01                    # starting value: tune
+  momentum: 0.9
+
+dp:
+  enabled: false
+  epsilon: 1.0
+  delta: 1.0e-5
+  max_grad_norm: 1.0
+
+output:
+  results_dir: results/
+  checkpoints_dir: checkpoints/

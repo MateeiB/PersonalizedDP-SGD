@@ -21,7 +21,7 @@ import torch
 from torch.utils.data import DataLoader, Subset
 
 from src.attacks import SHADOWS_DIR, compute_logit_scores, compute_losses, evaluate_attack, lira_scores
-from src.data import load_mnist
+from src.data import load_dataset, num_classes
 from src.models import get_model
 from src.utils import get_device, get_logger, load_config, save_json
 
@@ -46,10 +46,10 @@ def attack_run(run_dir, device):
     is_member = np.concatenate([np.ones(len(member_idx)), np.zeros(len(nonmember_idx))])
 
     # the trained model
-    model = get_model(config["model"]["name"]).to(device)
+    model = get_model(config["model"]["name"], num_classes(config["data"]["dataset"])).to(device)
     ckpt = Path(config["output"]["checkpoints_dir"]) / run_dir.name / "model.pt"
     model.load_state_dict(torch.load(ckpt, map_location=device))
-    train_set, _ = load_mnist(config["data"]["root"])
+    train_set, _ = load_dataset(config["data"]["dataset"], config["data"]["root"])
 
     # --- loss attack: lower loss = more likely a member, so the score is -loss ---
     losses = {}

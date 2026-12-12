@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.data import get_data
+from src.data import get_data, num_classes
 from src.models import get_model
 from src.train import train
 
@@ -68,7 +68,7 @@ def main():
              f"{len(data['test_loader'].dataset)} test")
 
     device = get_device()
-    model = get_model(config["model"]["name"]).to(device)
+    model = get_model(config["model"]["name"], num_classes(config["data"]["dataset"])).to(device)
     model, history, epsilon = train(model, data["train_loader"], data["test_loader"], config, device, log)
 
     save_json({"final_test_acc": history[-1]["test_acc"], "epsilon": epsilon,

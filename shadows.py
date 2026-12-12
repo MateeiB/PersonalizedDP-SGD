@@ -15,7 +15,7 @@ import yaml
 from torch.utils.data import DataLoader
 
 from src.attacks import SHADOWS_DIR, compute_logit_scores
-from src.data import get_data, load_mnist
+from src.data import get_data, load_dataset, num_classes
 from src.models import get_model
 from src.train import train
 from src.utils import apply_overrides, get_device, get_logger, load_config, set_seed
@@ -42,7 +42,7 @@ def main():
     device = get_device()
 
     # all 60,000 training points in index order: every shadow is scored on all of them
-    train_set, _ = load_mnist(config["data"]["root"])
+    train_set, _ = load_dataset(config["data"]["dataset"], config["data"]["root"])
     all_points = DataLoader(train_set, batch_size=1024, shuffle=False, num_workers=0)
 
     for k in range(args.num):
@@ -57,7 +57,7 @@ def main():
         data = get_data(shadow_config)  # a fresh random half of the data, from the new seed
         log.info(f"shadow {k:3d}       training on {len(data['member_idx'])} points (seed {shadow_config['seed']})")
 
-        model = get_model(config["model"]["name"]).to(device)
+        model = get_model(config["model"]["name"], num_classes(config["data"]["dataset"])).to(device)
         model, history, epsilon = train(model, data["train_loader"], data["test_loader"], shadow_config, device, log)
         plain_model = model._module if hasattr(model, "_module") else model
 
